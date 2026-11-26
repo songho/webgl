@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html>
+
+<!-- ==========================================================================
+test formultiple render targets (MRT)
+
+ AUTHOR: Song Ho Ahn (song.ahn@gmail.com)
+CREATED: 2011-12-16
+UPDATED: 2026-11-23
+===============================================================================
+-->
+
+<head>
+<title>WebGL Multiple Render Targets (MRT)</title>
+<meta name="generator" content="editplus" />
+<meta name="author" content="Song Ho Ahn" />
+<meta name="keywords" content="" />
+<meta name="description" content="" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- CSS -->
+<style type="text/css">
+body {
+    margin:0;
+    padding:0;
+    font-family:arial,helvetica,sans-serif;
+    box-sizing:border-box;
+}
+h2 {
+    font-size:1.2em;
+}
+h3 {
+    margin-bottom:5px;
+}
+p {
+    margin:0 0 1em 0;
+}
+.contentblock {
+    display:flex;
+    position:absolute;
+    left:0px;
+    right:0px;
+    top:0px;
+    bottom:0px;
+    padding:10px;
+    line-height:0;
+}
+.mainblock {
+    position:relative;
+    flex:1 1 300px;
+    border:1px solid #ddd;
+}
+.rightblock {
+    flex:0 0 300px;
+    height:100%;
+    overflow:auto;
+    margin-left:10px;
+    line-height:120%;
+}
+#webglView {
+    width:100%;
+    height:100%;
+    touch-action:none; /* prevent browser handle pointer events */
+}
+#info {
+    position:absolute;
+    top:0;
+    right:0;
+    margin-top:5px;
+    margin-right:5px;
+    line-height:110%;
+}
+hr {
+    height:1px;
+    background-color:#aaa;
+    border:none;
+}
+.gridbox {
+    display:grid;
+    grid-template-columns:100px 195px;
+    gap:5px;
+    font-size:0.8em;
+}
+.gridcol1 {
+    text-align:right;
+    font-weight:bold;
+}
+.gridcol2 {
+    word-wrap:break-word;
+}
+
+/* GUI */
+.flexbox {
+    display:flex;
+}
+.flexcol1 {
+    flex:1 1 auto;
+}
+.flexcol2 {
+    flex:0 0 80px;
+    font-size:14px;
+}
+input[type=radio] + label {
+    line-height:1.5em;
+}
+#labelPosition {
+    position:absolute;
+    top:5px;
+    left:5px;
+    font-size:1.1em;
+    line-height:1.1em;
+}
+#labelNormal {
+    position:absolute;
+    top:5px;
+    left:50%;
+    font-size:1.1em;
+    line-height:1.1em;
+}
+#labelColor {
+    position:absolute;
+    top:50%;
+    left:5px;
+    font-size:1.1em;
+    line-height:1.1em;
+}
+#labelDepth {
+    position:absolute;
+    top:50%;
+    left:50%;
+    font-size:1.1em;
+    line-height:1.1em;
+}
+</style>
+
+
+
+<!-- JavaScript -->
+<script src="files/js/Logger.js"></script>
+<!-- WebGL libs -->
+<script src="files/js/Vectors.js"></script>
+<script src="files/js/Matrices.js"></script>
+<script src="files/js/Quaternion.js"></script>
+<script src="files/js/Timer.js"></script>
+<script src="files/js/FrameRate.js"></script>
+<script src="files/js/ObjModel.js"></script>
+<script src="files/js/GeometryBuffer.js"></script>
+<script src="files/js/Quad.js"></script>
+<script src="files/js/webglUtils.js"></script>
+
+
+
+
+<script type="text/javascript">
+
+// global vars
+let gl = null;
+
+// constants
+const CAMERA_Z = 5;
+const TEXTURE_SIZE = 512;
+const GLSL_PATH = "files/glsl/";
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// main entry point
+///////////////////////////////////////////////////////////////////////////////
+document.addEventListener("DOMContentLoaded", () =>
+{
+    let success = initWebGL("webglView");
+    if(!success)
+        return;
+
+    initHtml();
+});
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// init WebGL
+///////////////////////////////////////////////////////////////////////////////
+function initWebGL(canvasId)
+{
+    try{
+
+    let canvas = document.getElementById(canvasId);
+    if(!isWebGLSupported())
+    {
+        let node = canvas.parentNode;
+        let message = "This page requires WebGL enabled browser.<br/>" +
+                      "<a href='http://get.webgl.org'>Click here to upgrade your browser.</a>";
+        node.innerHTML = "<div style='width:100%; height:100%; text-align:center; line-height:1em; background:#fff;'>\n" +
+                         message +
+                         "</div>\n";
+
+        log("[ERROR] The browser does not support WebGL.");
+        return false;
+    }
+
+    // get gl context
+    gl = getContextGL(canvas)
+    if(!gl)
+    {
+        Logger.show();
+        log("[ERROR] Failed to get WebGL context.");
+        return false;
+    }
+    logWebGL(gl);
+
+    // check if it supports 32-bit float texture and linear filtering
+    // this demo uses 16-bit float texture for geometry buffer
+    gl.ext = [];
+    gl.ext[0] = gl.getExtension("EXT_color_buffer_float");
+    gl.ext[1] = gl.getExtension("OES_texture_float_linear");
+    log("Enabled Extensions: " + gl.ext);
+
+    // remember canvas
+    gl.canvas = canvas;
+
+    // init gl and glsl
+    initGL(gl);
+    initGLSL(gl);
+    log("WebGL is initialized.");
+
+    // init app ===============================================================
+
+    // create geometry buffer (GBO)
+    gl.textureSize = TEXTURE_SIZE;
+    gl.gbo = new GeometryBuffer(gl);
+    gl.gbo.init(gl.textureSize, gl.textureSize);    // width, height
+
+    // create 2D quad
+    gl.quadWidth = gl.canvas.width / 2;
+    gl.quadHeight = gl.canvas.height / 2;
+    gl.quad = new Quad(gl, 0, gl.quadWidth, 0, gl.quadHeight); // l,r,b,t
+    gl.quad.reverseTextureOrientation();
+
+    gl.obj = new ObjModel(gl);
+    gl.obj.read("files/models/debugger_50k.obj").then(obj =>
+    {
+        log(obj);
+        initVBO(obj);
+        obj.clearArrays();
+        gl.camera.distance = obj.radius * 2.5;
+    }).catch(msg => { log(msg); });
+
+    // load a texture
+    gl.tex0 = loadTexture(gl, "files/images/debugger.png", false);
+
+    // rotation angles (x,y,z)
+    gl.angle = new Vector3();
+
+    // init array of pointer objects
+    gl.pointers = [];
+
+    // register event handlers
+    window.addEventListener("resize",  handleResize);
+    log("Added window resize envent listener, handleResize().");
+    canvas.addEventListener("click", handleClick);
+    log("Added canvas click event listener, handleClick().");
+    canvas.addEventListener("contextmenu", handleContextMenu);
+    log("Added canvas contextmenu event listener, handleContextMenu().");
+    canvas.addEventListener("wheel", handleWheel);
+    log("Added canvas wheel event listeners, handleWheel()");
+    // canvas pointer events
+    canvas.addEventListener("pointerdown", handlePointerDown, false);
+    log("Added canvas pointerdown event listeners, handlePointerDown()");
+    canvas.addEventListener("pointerup", handlePointerUp, false);
+    log("Added canvas pointerup event listeners, handlePointerUp()");
+    canvas.addEventListener("pointermove", handlePointerMove, false);
+    log("Added canvas pointermove event listeners, handlePointerMove()");
+    canvas.addEventListener("pointercancel", handlePointerCancel, false);
+    log("Added canvas pointercancel event listeners, handlePointerCancel()");
+    canvas.addEventListener("pointerleave", handlePointerLeave, false);
+    log("Added canvas pointerleave event listeners, handlePointerLeave()");
+
+    // ready to start rendering loop
+    startRendering(gl);
+    handleResize();
+
+    }catch(e){
+        log("[ERROR] " + e.message);
+        alert("[ERROR] " + e.message);
+    }
+
+    return true;
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// start rendering loop
+///////////////////////////////////////////////////////////////////////////////
+function startRendering(gl)
+{
+    log("\nStarting rendering loop...\n");
+
+    // try to find "requestAnimationFrame" function
+    // if it is not available use setTimeout() instead
+    let requestAnimationFrame = getRequestAnimationFrameFunction(window);
+    let timer = new Timer();
+    gl.fps = new FrameRate("fps");
+    let frameCallback = function()
+    {
+        gl.fps.tick();
+        gl.frameTime = timer.getFrameTime();
+        gl.runTime += gl.frameTime;
+        frame();
+        postFrame();
+        requestAnimationFrame(frameCallback);
+    };
+
+    timer.start();
+    gl.runTime = 0;
+    requestAnimationFrame(frameCallback);
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// print WebGL RC info
+///////////////////////////////////////////////////////////////////////////////
+function logWebGL(gl)
+{
+    log("===== WebGL Info =====");
+    log("   Version: " + gl.getParameter(gl.VERSION));
+    log("  GLSL Ver: " + gl.getParameter(gl.SHADING_LANGUAGE_VERSION));
+    log("    Vendor: " + gl.getParameter(gl.VENDOR));
+    log("  Renderer: " + gl.getParameter(gl.RENDERER));
+    log("     Color: (" + gl.getParameter(gl.RED_BITS) + ", " + gl.getParameter(gl.GREEN_BITS) + ", " + gl.getParameter(gl.BLUE_BITS) + ", " + gl.getParameter(gl.ALPHA_BITS) + ") bits");
+    log("     Depth: " + gl.getParameter(gl.DEPTH_BITS) + " bits");
+    log("   Stencil: " + gl.getParameter(gl.STENCIL_BITS) + " bits");
+    log("Extentions: " + gl.getSupportedExtensions());
+    log();
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// draw a single frame
+///////////////////////////////////////////////////////////////////////////////
+function frame()
+{
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // render to geometry buffer
+    drawToGbo();
+
+    // draw 2D textures from GBO
+    drawQuads();
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// post frame
+///////////////////////////////////////////////////////////////////////////////
+function postFrame()
+{
+    gl.angle.x += gl.frameTime / 4000;
+    gl.angle.y += gl.frameTime / 2000;
+    gl.angle.z += gl.frameTime / 3000;
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// render to gbuffer
+///////////////////////////////////////////////////////////////////////////////
+function drawToGbo()
+{
+    gl.program = gl.shaderPrograms["geometryBuffer"];
+    if(!gl.program) return;
+    gl.useProgram(gl.program);
+
+    gl.gbo.bind();
+
+    gl.clearColor(1.0, 1.0, 1.0, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // make depth range short to see the gradient better
+    let near = gl.obj.radius * 1.5;
+    let far = gl.obj.radius * 3.5;
+    gl.viewport(0, 0, gl.textureSize, gl.textureSize);
+    let matrixProjection = Matrix4.makePerspective(45, gl.textureSize/gl.textureSize, near, far);
+
+    // compute view matrix
+    gl.matrixView.identity();
+    gl.matrixView.rotateY(gl.camera.angle.y);
+    gl.matrixView.rotateX(gl.camera.angle.x);
+    gl.matrixView.translate(0, 0, -gl.camera.distance);
+    gl.matrixView.translate(-gl.camera.target.x, -gl.camera.target.y, -gl.camera.target.z);
+
+    // compute model-view transform
+    gl.matrixModel.identity();
+    gl.matrixModel.translate(-gl.obj.center.x, -gl.obj.center.y, -gl.obj.center.z);
+    gl.matrixModel.rotateZ(gl.angle.z);
+    gl.matrixModel.rotateY(gl.angle.y);
+    gl.matrixModel.rotateX(gl.angle.x);
+
+    gl.matrixModelView = gl.matrixView.clone().multiply(gl.matrixModel);
+    gl.uniformMatrix4fv(gl.program.uniform.matrixModelView, false, gl.matrixModelView.m);
+
+    // compute normal matrix
+    gl.matrixNormal = gl.matrixModelView.getRotationMatrix();
+    gl.uniformMatrix4fv(gl.program.uniform.matrixNormal, false, gl.matrixNormal.m);
+
+    // compute model-view-projection matrix
+    gl.matrixModelViewProjection = matrixProjection.clone().multiply(gl.matrixModelView);
+    gl.uniformMatrix4fv(gl.program.uniform.matrixModelViewProjection, false, gl.matrixModelViewProjection.m);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.tex0);
+
+    // draw obj model
+    if(gl.obj.vbo && gl.obj.ibo)
+    {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.obj.vbo);
+        gl.vertexAttribPointer(gl.program.attribute.vertexPosition, 3, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribPointer(gl.program.attribute.vertexNormal, 3, gl.FLOAT, false, 0, gl.obj.vbo.normalOffset);
+        gl.vertexAttribPointer(gl.program.attribute.vertexTexCoord0, 2, gl.FLOAT, false, 0, gl.obj.vbo.texCoordOffset);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.obj.ibo);
+        gl.drawElements(gl.TRIANGLES, gl.obj.ibo.indexCount, gl.obj.indexType, 0);
+    }
+
+    gl.gbo.unbind();
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// draw 2D quads
+///////////////////////////////////////////////////////////////////////////////
+function drawQuads()
+{
+    gl.program = gl.shaderPrograms["postDefault"];
+    if(!gl.program)
+        return;
+    gl.useProgram(gl.program);
+
+    let width = gl.canvas.width / 2;
+    let height = gl.canvas.height / 2;
+
+    gl.uniform2f(gl.program.uniform.screenDimension, width, height);
+
+    // top-left: vertex position
+    gl.viewport(0, height, width, height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.gbo.position);
+    gl.quad.draw();
+
+    // top-right: vertex normal
+    gl.viewport(width, height, width, height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.gbo.normal);
+    gl.quad.draw();
+
+    // bottom-left: color (albedo)
+    gl.viewport(0, 0, width, height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.gbo.color);
+    gl.quad.draw();
+
+    gl.program = gl.shaderPrograms["postDefaultRed"];
+    if(!gl.program)
+        return;
+    gl.useProgram(gl.program);
+    gl.uniform2f(gl.program.uniform.screenDimension, width, height);
+
+    // bottom-right: depth
+    gl.viewport(width, 0, width, height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.gbo.depth);
+    gl.quad.draw();
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// reshape OpenGL window when the canvas is resized
+///////////////////////////////////////////////////////////////////////////////
+function handleResize()
+{
+    // resize window to fit to parent
+    gl.canvas.width = gl.canvas.parentNode.clientWidth;
+    gl.canvas.height = gl.canvas.parentNode.clientHeight;
+
+    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+    gl.matrixProjection = Matrix4.makePerspective(45, gl.canvas.width/gl.canvas.height, gl.nearPlane, gl.farPlane);
+
+    resizeQuad();
+
+    log("Window is resized: " + gl.canvas.width + " x " + gl.canvas.height);
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// handlers for mouse event
+///////////////////////////////////////////////////////////////////////////////
+function handleWheel(e)
+{
+    // positive deltaY = wheel down
+    // negative deltaY = wheel up
+    if(e.deltaY != 0)
+    {
+        let deltaDistance = e.deltaY * 0.005;
+        gl.camera.distance += deltaDistance;
+        if(gl.camera.distance < gl.nearPlane)
+            gl.camera.distance = gl.nearPlane;
+        else if(gl.camera.distance > gl.farPlane)
+            gl.camera.distance = gl.farPlane;
+    }
+
+    e.preventDefault();
+}
+
+function handleClick(e)
+{
+}
+
+function handleContextMenu(e)
+{
+    e.preventDefault(); // disable context menu
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// handle pointer events: input is PointerEvent object
+///////////////////////////////////////////////////////////////////////////////
+function handlePointerDown(pe)
+{
+    pe.preventDefault();    // prevent pointer event being delivered
+
+    let offset = getElementOffset(this);    // get canvas offset
+    gl.pointers.push(copyPointer(pe, offset));
+
+    // remember down pointer and angles when pointer down
+    if(gl.pointers.length == 1)
+    {
+        gl.camera.pointerAngle = gl.camera.angle.clone();
+        gl.pointers.downs = []; // clear
+        gl.pointers.downs.push(copyPointer(pe, offset));
+        // handle right mouse button(0=left, 2=right)
+        gl.pointers[0].button = pe.button;
+    }
+    else if(gl.pointers.length == 2)
+    {
+        // remember second pointer
+        gl.pointers.downs.push(copyPointer(pe, offset));
+    }
+}
+
+function handlePointerUp(pe)
+{
+    pe.preventDefault();    // prevent pointer event being delivered
+
+    // get array index matching from gl.pointers
+    let index = gl.pointers.findIndex(pointer => pointer.id == pe.pointerId);
+    if(index >= 0) // found
+    {
+        gl.pointers.splice(index, 1);   // remove it
+        gl.pointers.distance = 0;       // clear
+    }
+}
+
+function handlePointerMove(pe)
+{
+    pe.preventDefault();    // prevent pointer event being delivered
+
+    // get the current moving pointer and replace it in the array
+    let offset = getElementOffset(this);    // get canvas offset
+    let index = gl.pointers.findIndex(p => p.id == pe.pointerId);
+    if(index >= 0)
+    {
+        // remember delta movement
+        gl.pointers[index].delta = new Vector2((pe.pageX - offset.x) - gl.pointers[index].x, (pe.pageY - offset.y) - gl.pointers[index].y);
+        // update
+        gl.pointers[index].x = pe.pageX - offset.x;
+        gl.pointers[index].y = pe.pageY - offset.y;
+    }
+
+    // if 2 pointers, perform zoom
+    if(gl.pointers.length == 2)
+    {
+        const SCALE_ZOOM = 0.01;
+
+        let d1 = gl.pointers[0].delta.normalize();
+        let d2 = gl.pointers[1].delta.normalize();
+        let dir = d1.add(d2).normalize();   // sum vector of 2 delta vectors
+        let v = new Vector2(gl.pointers[1].x - gl.pointers[0].x, gl.pointers[1].y - gl.pointers[0].y);
+        let dist = v.length();              // distance of 2 vectors
+
+        // zoom camera if opposite direction
+        let deltaDistance = 0;
+        if(gl.pointers.distance > 0)
+            deltaDistance = dist - gl.pointers.distance;
+        gl.pointers.distance = dist;     // remember
+        gl.camera.distance -= deltaDistance * SCALE_ZOOM;
+    }
+
+    // if 1 down, perform rotate
+    else if(gl.pointers.length == 1)
+    {
+        const SCALE_ROTATE = 0.01;
+        const SCALE_SHIFT = 0.01;
+
+        // shift if dragging right mouse button
+        if(pe.pointerType == "mouse" && gl.pointers[0].button == 2)
+        {
+            let delta = gl.pointers[0].delta.normalize();
+            delta = delta.scale(SCALE_SHIFT);
+
+            let l = new Vector3(-gl.matrixView.m[0], -gl.matrixView.m[4], -gl.matrixView.m[8]);
+            let u = new Vector3(gl.matrixView.m[1], gl.matrixView.m[5], gl.matrixView.m[9]);
+            let t = l.scale(delta.x).add(u.scale(delta.y));
+            gl.camera.target.add(new Vector3(t.x, t.y, 0));
+        }
+        else
+        {
+            gl.camera.angle.x = gl.camera.pointerAngle.x + (gl.pointers[0].y - gl.pointers.downs[0].y) * SCALE_ROTATE;
+            gl.camera.angle.y = gl.camera.pointerAngle.y + (gl.pointers[0].x - gl.pointers.downs[0].x) * SCALE_ROTATE;
+        }
+    }
+}
+
+function handlePointerCancel(pe)
+{
+    gl.pointers.length = 0; // clear
+    gl.pointers.distance = 0;
+}
+
+function handlePointerLeave(pe)
+{
+    gl.pointers.length = 0; // clear
+    gl.pointers.distance = 0;
+}
+
+function copyPointer(pe, offset={x:0,y:0})
+{
+    // return pointer data
+    return {id:pe.pointerId, x:pe.clientX - offset.x, y:pe.clientY - offset.y};
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// init OpenGL
+///////////////////////////////////////////////////////////////////////////////
+function initGL(gl)
+{
+    gl.clearColor(0.0, 0.0, 0.0, 0.0);
+    gl.clearDepth(1.0);
+    gl.enable(gl.DEPTH_TEST);   // enable depth test
+    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.CULL_FACE);    // enable culling backface
+    gl.cullFace(gl.BACK);
+
+    /*
+    // default light
+    gl.light = new Light(0, 0, 1, 0);
+    gl.light.color.set(1.0, 1.0, 1.0, 1.0);     // light color
+    gl.light.attenuations.set(1, 0, 0);         // attenuations (constant, linear, quad)
+    log(gl.light);
+
+    // default material
+    gl.material = new Material(0.8, 0.8, 0.8, 1.0); // with default diffuse
+    gl.material.ambient.set(0.2, 0.2, 0.2, 1.0);
+    gl.material.specular.set(1.0, 1.0, 1.0, 1);
+    gl.material.shininess = 128;
+    log(gl.material);
+    */
+
+    gl.nearPlane = 1;
+    gl.farPlane = 1000;
+
+    // camera
+    gl.camera = {};
+    gl.camera.angle = new Vector2(0, 0);
+    gl.camera.target = new Vector3(0, 0, 0);
+    gl.camera.distance = CAMERA_Z;
+
+    // init matrices
+    handleResize();
+    gl.matrixView = new Matrix4();
+    gl.matrixModel = new Matrix4();
+    gl.matrixModelView = gl.matrixView.clone().multiply(gl.matrixModel);
+    gl.matrixModelViewProjection = gl.matrixProjection.clone().multiply(gl.matrixModelView);
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// init GLSL (shaders and programs)
+///////////////////////////////////////////////////////////////////////////////
+function initGLSL(gl)
+{
+    initVertexAttribArrays(gl); // enable all attribs
+
+    // load shaders
+    gl.shaderPrograms = {}; // associative array
+
+    // load geometry buffer shader
+    createShaderProgram(gl, GLSL_PATH+"gles3_geometryBuffer.vert", GLSL_PATH+"gles3_geometryBuffer.frag").then(program =>
+    {
+        gl.useProgram(program);
+
+        // set static attribute locations
+        program.attribute.vertexPosition = 0;
+        program.attribute.vertexNormal = 1;
+        program.attribute.vertexTexCoord0 = 2;
+        
+        // setup uniforms
+        gl.uniform1i(program.uniform.map0, 0);
+
+        gl.shaderPrograms["geometryBuffer"] = program;
+    });
+
+    // load 2D image shader
+    createShaderProgram(gl, GLSL_PATH+"gles3_postDefault.vert", GLSL_PATH+"gles3_postDefault.frag").then(program =>
+    {
+        gl.useProgram(program);
+
+        // set static attribute locations
+        program.attribute.vertexPosition = 0;
+        program.attribute.vertexTexCoord0 = 2;
+
+        // setup uniforms
+        gl.uniform1i(program.uniform.map0, 0);
+
+        gl.shaderPrograms["postDefault"] = program;
+    });
+
+    // load 2D image shader with depth buffer
+    createShaderProgram(gl, GLSL_PATH+"gles3_postDefaultRed.vert", GLSL_PATH+"gles3_postDefaultRed.frag").then(program =>
+    {
+        gl.useProgram(program);
+
+        // set static attribute locations
+        program.attribute.vertexPosition = 0;
+        program.attribute.vertexTexCoord0 = 2;
+
+        // setup uniforms
+        gl.uniform1i(program.uniform.map0, 0);
+
+        gl.shaderPrograms["postDefaultRed"] = program;
+    });
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// create vbo for OBJ model
+///////////////////////////////////////////////////////////////////////////////
+function initVBO(obj)
+{
+    // re-normalize normals
+    obj.normalize();
+    log("Re-normalized the surface normals of OBJ.");
+
+    if(!gl.obj.vbo)
+        gl.obj.vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.obj.vbo);
+    let dataSize = obj.vertices.byteLength + obj.normals.byteLength + obj.texCoords.byteLength; // total # of bytes
+    gl.bufferData(gl.ARRAY_BUFFER, dataSize, gl.STATIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, obj.vertices);
+    gl.bufferSubData(gl.ARRAY_BUFFER, obj.vertices.byteLength, obj.normals);
+    gl.bufferSubData(gl.ARRAY_BUFFER, obj.vertices.byteLength + obj.normals.byteLength, obj.texCoords);
+    gl.obj.vbo.normalOffset = obj.vertices.byteLength;
+    gl.obj.vbo.texCoordOffset = obj.vertices.byteLength + obj.normals.byteLength;
+
+    if(!gl.obj.ibo)
+        gl.obj.ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.obj.ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, obj.indices, gl.STATIC_DRAW);
+    gl.obj.ibo.indexCount = obj.indices.length;
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// init DOM elements
+///////////////////////////////////////////////////////////////////////////////
+function initHtml()
+{
+    let rangeSize = document.getElementById("rangeSize");
+    rangeSize.value = Math.log2(TEXTURE_SIZE);
+    rangeSize.addEventListener("input", () =>
+    {
+        gl.textureSize = Math.pow(2, parseInt(rangeSize.value));
+        let labelSize = document.getElementById("labelSize");
+        labelSize.innerText = gl.textureSize + " x " + gl.textureSize;
+
+        // resize geometry buffer
+        gl.gbo.init(gl.textureSize, gl.textureSize);
+    });
+}
+
+
+
+///////////////////////////////////////////////////////////////////////////////
+// resize quad to fit the screen by keeping aspect ratio
+///////////////////////////////////////////////////////////////////////////////
+function resizeQuad()
+{
+    if(!gl.gbo || !gl.canvas)
+        return;
+
+    let width = gl.canvas.width / 2;
+    let height = gl.canvas.height / 2;
+    let ca = width / height;
+    let ta = gl.gbo.width / gl.gbo.height;
+
+    let s = 1;
+    if(ta > ca) // image is wider than canvas
+        s = width / gl.gbo.width;
+    else // image is narrow than canvas
+        s = height / gl.gbo.height;
+
+    let w = s * gl.gbo.width;
+    let h = s * gl.gbo.height;
+    let dw = (width - w) / 2;
+    let dh = (height - h) / 2;
+    gl.quad.set(dw, w+dw, dh, h+dh);
+
+    //console.log(gl.quad);
+}
+
+</script>
+
+</head>
+
+<body>
+
+<div class="contentblock">
+
+<div class="mainblock">
+<canvas id="webglView" width="512" height="512">
+</canvas>
+<pre id="info">
+<div id="fps">0 FPS</div>
+</pre>
+<!-- labels -->
+<div id="labelPosition">Position Buffer</div>
+<div id="labelNormal">Normal Buffer</div>
+<div id="labelColor">Color (Albedo) Buffer</div>
+<div id="labelDepth">Depth Buffer</div>
+</div>
+<!-- end of mainblock -->
+
+<div class="rightblock">
+<h2>
+WebGL Multiple Render Targets (MRT)
+</h2>
+
+<span>Texture Size:</span>
+<br>
+<div class="flexbox">
+<input class="flexcol1" type="range" name="rangeSize" id="rangeSize" min="1" max="12" step="1" value="9"><label class="flexcol2" id="labelSize" class="col3">512 x 512</label>
+</div>
+<br>
+
+<div style="font-size:0.9em">
+<h3>Geometry Buffer Attachments</h3>
+<ul style="padding-left:15px;">
+<li><strong>COLOR_ATTACHMENT0</strong>: Position Buffer (16bit float)</li>
+<li><strong>COLOR_ATTACHMENT1</strong>: Normal Buffer (16bit float)</li>
+<li><strong>COLOR_ATTACHMENT2</strong>: Color Buffer (8bit int)</li>
+<li><strong>DEPTH_ATTACHMENT</strong>: Color Buffer (24bit int)</li>
+</div>
+
+</div>
+<!-- end of rightblock -->
+
+</div> <!-- end of contentblock -->
+</body>
+</html>
