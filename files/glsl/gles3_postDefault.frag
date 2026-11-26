@@ -7,7 +7,7 @@
 //
 //  AUTHOR: Song Ho Ahn (song.ahn@gmail.com)
 // CREATED: 2017-08-02
-// UPDATED: 2025-09-26
+// UPDATED: 2026-11-26
 ///////////////////////////////////////////////////////////////////////////////
 
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -28,4 +28,5 @@ out vec4 fragColor;
 void main(void)
 {
     fragColor = texture(map0, texCoord0);
+    fragColor.a = 1.0;  // ignore alpha
 }

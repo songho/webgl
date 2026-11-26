@@ -7,12 +7,12 @@
 //
 //  AUTHOR: Song Ho Ahn (song.ahn@gmail.com)
 // CREATED: 2017-08-02
-// UPDATED: 2025-09-26
+// UPDATED: 2026-11-26
 ///////////////////////////////////////////////////////////////////////////////
 
 // vertex attributes
-in vec2 vertexPosition;     // (x, y)
-in vec2 vertexTexCoord0;    // (s, t)
+layout(location=0) in vec2 vertexPosition;     // (x, y)
+layout(location=2) in vec2 vertexTexCoord0;    // (s, t)
 
 // uniforms
 uniform vec2 screenDimension;
