@@ -28,6 +28,7 @@ This repo contains JavaScript classes and utility functions for WebGL and variou
 25. [Drawing Edges](https://www.songho.ca/webgl/webgl_edge.html): Find and generate edge lines from a 3D geometry using Edge class
 26. [Clipping](https://www.songho.ca/webgl/webgl_clip.html): Clipping with a user-defined plane equation
 27. [Shadow Mapping](https://www.songho.ca/opengl/gl_shadow.html): Drawing shadows using Shadow Map
+28. [Multiple Render Targets](https://www.songho.ca/opengl/gl_fbo.html#example2): Multiple Render Targets (MRT) with Geometry Buffer
 
 ## License
 All source code in this repository are under the MIT License. Please see the [LICENSE](LICENSE) for detail.
