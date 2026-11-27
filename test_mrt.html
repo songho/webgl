@@ -6,7 +6,7 @@ test formultiple render targets (MRT)
 
  AUTHOR: Song Ho Ahn (song.ahn@gmail.com)
 CREATED: 2011-12-16
-UPDATED: 2026-11-23
+UPDATED: 2026-11-26
 ===============================================================================
 -->
 
@@ -26,9 +26,6 @@ body {
     padding:0;
     font-family:arial,helvetica,sans-serif;
     box-sizing:border-box;
-}
-h2 {
-    font-size:1.2em;
 }
 h3 {
     margin-bottom:5px;
@@ -52,11 +49,11 @@ p {
     border:1px solid #ddd;
 }
 .rightblock {
-    flex:0 0 300px;
+    flex:0 0 250px;
     height:100%;
     overflow:auto;
     margin-left:10px;
-    line-height:120%;
+    line-height:1.2;
 }
 #webglView {
     width:100%;
@@ -69,7 +66,7 @@ p {
     right:0;
     margin-top:5px;
     margin-right:5px;
-    line-height:110%;
+    line-height:1.1;
 }
 hr {
     height:1px;
@@ -89,7 +86,6 @@ hr {
 .gridcol2 {
     word-wrap:break-word;
 }
-
 /* GUI */
 .flexbox {
     display:flex;
@@ -100,9 +96,6 @@ hr {
 .flexcol2 {
     flex:0 0 80px;
     font-size:14px;
-}
-input[type=radio] + label {
-    line-height:1.5em;
 }
 #labelPosition {
     position:absolute;
@@ -148,9 +141,6 @@ input[type=radio] + label {
 <script src="files/js/GeometryBuffer.js"></script>
 <script src="files/js/Quad.js"></script>
 <script src="files/js/webglUtils.js"></script>
-
-
-
 
 <script type="text/javascript">
 
@@ -249,7 +239,7 @@ function initWebGL(canvasId)
     // load a texture
     gl.tex0 = loadTexture(gl, "files/images/debugger.png", false);
 
-    // rotation angles (x,y,z)
+    // rotation angles (x,y,z) for model
     gl.angle = new Vector3();
 
     // init array of pointer objects
@@ -380,9 +370,9 @@ function drawToGbo()
     gl.clearColor(1.0, 1.0, 1.0, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // make depth range short to see the gradient better
+    // make depth range narrow, so see the gradient better
     let near = gl.obj.radius * 1.5;
-    let far = gl.obj.radius * 3.5;
+    let far = gl.obj.radius * 5.5;
     gl.viewport(0, 0, gl.textureSize, gl.textureSize);
     let matrixProjection = Matrix4.makePerspective(45, gl.textureSize/gl.textureSize, near, far);
 
@@ -440,6 +430,7 @@ function drawQuads()
         return;
     gl.useProgram(gl.program);
 
+    // half of screen with/height
     let width = gl.canvas.width / 2;
     let height = gl.canvas.height / 2;
 
@@ -506,7 +497,8 @@ function handleWheel(e)
     // negative deltaY = wheel up
     if(e.deltaY != 0)
     {
-        let deltaDistance = e.deltaY * 0.005;
+        //let deltaDistance = e.deltaY * 0.005;
+        let deltaDistance = e.deltaY * gl.obj.radius * 0.01;
         gl.camera.distance += deltaDistance;
         if(gl.camera.distance < gl.nearPlane)
             gl.camera.distance = gl.nearPlane;
@@ -599,7 +591,8 @@ function handlePointerMove(pe)
         if(gl.pointers.distance > 0)
             deltaDistance = dist - gl.pointers.distance;
         gl.pointers.distance = dist;     // remember
-        gl.camera.distance -= deltaDistance * SCALE_ZOOM;
+        //gl.camera.distance -= deltaDistance * SCALE_ZOOM;
+        gl.camera.distance -= deltaDistance * gl.obj.radius * SCALE_ZOOM;
     }
 
     // if 1 down, perform rotate
@@ -612,7 +605,8 @@ function handlePointerMove(pe)
         if(pe.pointerType == "mouse" && gl.pointers[0].button == 2)
         {
             let delta = gl.pointers[0].delta.normalize();
-            delta = delta.scale(SCALE_SHIFT);
+            //delta = delta.scale(SCALE_SHIFT);
+            delta = delta.scale(gl.obj.radius * SCALE_SHIFT);
 
             let l = new Vector3(-gl.matrixView.m[0], -gl.matrixView.m[4], -gl.matrixView.m[8]);
             let u = new Vector3(gl.matrixView.m[1], gl.matrixView.m[5], gl.matrixView.m[9]);
